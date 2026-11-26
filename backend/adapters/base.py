@@ -118,6 +118,9 @@ class BaseAdapter(ABC):
 
     # ---------- 分页删除原语（各适配器可覆盖） ----------
 
+    def validate_delete_key(self, conn, table: str, pk_columns: List[str]) -> None:
+        """必要时拒绝不能用于分页删除的主键。"""
+
     #: 标识符包裹字符，MySQL/SQLite 用反引号，PG/Oracle/SQL Server 用双引号
     quote_char: str = '`'
 

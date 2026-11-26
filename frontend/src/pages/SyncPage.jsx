@@ -181,7 +181,8 @@ export default function SyncPage() {
           if (event.stage === 'completed') {
             setSyncProgress(event)
             setSyncStatus('completed')
-            message.success('同步完成')
+            if (event.history_saved === false) message.warning(event.message)
+            else message.success('同步完成')
           } else if (event.stage === 'error') {
             setSyncProgress({ ...event, errorMessage: event.message })
             setSyncStatus('error')

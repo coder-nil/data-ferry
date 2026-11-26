@@ -16,8 +16,19 @@ class SQLiteAdapter(BaseAdapter):
     def get_connection(self, config: ConnectionConfig):
         """SQLite 直接使用 db_name 作为文件路径"""
         conn = sqlite3.connect(config.db_name, timeout=30)
-        conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            conn.execute('PRAGMA foreign_keys = ON').close()
+            with_pragma = conn.execute('PRAGMA foreign_keys')
+            try:
+                if with_pragma.fetchone() != (1,):
+                    raise RuntimeError('无法启用 SQLite 外键检查')
+            finally:
+                with_pragma.close()
+            conn.row_factory = sqlite3.Row
+            return conn
+        except Exception:
+            conn.close()
+            raise
     
     def _dict_cursor(self, conn):
         """返回原始 cursor（已经设置了 row_factory）"""
@@ -37,18 +48,16 @@ class SQLiteAdapter(BaseAdapter):
         cursor.close()
         return result
     
+    def _table_info(self, conn, table: str):
+        cursor = conn.execute(f'PRAGMA table_info({self.quote_ident(table)})')
+        try:
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
     def get_columns(self, conn, table: str) -> List[ColumnInfo]:
-        cursor = self._dict_cursor(conn)
-        
-        # SQLite 没有 DESCRIBE，使用 PRAGMA table_info
-        cursor.execute(f'PRAGMA table_info("{table}")')
-        
-        # 同时查询主键
-        cursor.execute(f'PRAGMA table_info("{table}")')
-        rows = cursor.fetchall()
-        
         columns = []
-        for row in rows:
+        for row in self._table_info(conn, table):
             # row: cid, name, type, notnull, default_value, pk
             is_pk = row['pk'] > 0
             columns.append(ColumnInfo(
@@ -60,11 +69,10 @@ class SQLiteAdapter(BaseAdapter):
                 extra='AUTO_INCREMENT' if is_pk and 'INTEGER' in (row['type'] or '') else ''
             ))
         
-        cursor.close()
         return columns
     
     def count_table(self, conn, table: str, where: str = None) -> int:
-        sql = f'SELECT COUNT(*) as cnt FROM "{table}"'
+        sql = f'SELECT COUNT(*) as cnt FROM {self.quote_ident(table)}'
         if where:
             sql += f" WHERE {where}"
         cursor = self._dict_cursor(conn)
@@ -75,8 +83,8 @@ class SQLiteAdapter(BaseAdapter):
     
     def fetch_batch(self, conn, table: str, columns: List[str],
                     where: str = None, offset: int = 0, limit: int = 1000) -> List[Dict]:
-        cols_str = ', '.join(f'"{c}"' for c in columns)
-        sql = f'SELECT {cols_str} FROM "{table}"'
+        cols_str = ', '.join(self.quote_ident(c) for c in columns)
+        sql = f'SELECT {cols_str} FROM {self.quote_ident(table)}'
         if where:
             sql += f" WHERE {where}"
         sql += f" LIMIT {limit} OFFSET {offset}"
@@ -92,10 +100,10 @@ class SQLiteAdapter(BaseAdapter):
         if not rows:
             return 0
         
-        cols_str = ', '.join(f'"{c}"' for c in columns)
+        cols_str = ', '.join(self.quote_ident(c) for c in columns)
         placeholders = ', '.join(['?'] * len(columns))
         # SQLite 的 INSERT OR IGNORE 相当于 INSERT IGNORE
-        sql = f'INSERT OR IGNORE INTO "{table}" ({cols_str}) VALUES ({placeholders})'
+        sql = f'INSERT OR IGNORE INTO {self.quote_ident(table)} ({cols_str}) VALUES ({placeholders})'
         
         cursor = self._dict_cursor(conn)
         try:
@@ -110,14 +118,27 @@ class SQLiteAdapter(BaseAdapter):
     
     def get_primary_key_columns(self, conn, table: str) -> List[str]:
         """获取主键全部列（PRAGMA pk 序号 > 0，按 pk 序号排序）"""
-        cursor = self._dict_cursor(conn)
-        try:
-            cursor.execute(f'PRAGMA table_info("{table}")')
-            rows = cursor.fetchall()
-        finally:
-            cursor.close()
-        pk_cols = sorted((r for r in rows if r['pk'] > 0), key=lambda r: r['pk'])
+        pk_cols = sorted(
+            (r for r in self._table_info(conn, table) if r['pk'] > 0),
+            key=lambda r: r['pk'],
+        )
         return [r['name'] for r in pk_cols]
+
+    def validate_delete_key(self, conn, table: str, pk_columns: List[str]) -> None:
+        pk_rows = [r for r in self._table_info(conn, table) if r['name'] in pk_columns]
+        if len(pk_rows) == len(pk_columns):
+            if all(r['notnull'] for r in pk_rows):
+                return
+            if len(pk_rows) == 1 and pk_rows[0]['type'].upper() == 'INTEGER':
+                # INTEGER PRIMARY KEY 是非空的 rowid 别名，但列级 DESC 声明除外。
+                # 有独立主键索引的 INTEGER 主键不是 rowid 别名。
+                cursor = conn.execute(f'PRAGMA index_list({self.quote_ident(table)})')
+                try:
+                    if not any(index['origin'] == 'pk' for index in cursor):
+                        return
+                finally:
+                    cursor.close()
+        raise ValueError(f'表 `{table}` 的 SQLite 主键必须保证非空，才能安全分页删除')
     
     def get_primary_key(self, conn, table: str) -> Optional[str]:
         cols = self.get_primary_key_columns(conn, table)
@@ -136,14 +157,9 @@ class SQLiteAdapter(BaseAdapter):
         if where:
             conditions.append(f"({where})")
         if after is not None:
-            after_values = list(after) if isinstance(after, (list, tuple)) else [after]
-            parts = []
-            for i in range(len(pk_columns)):
-                sub = [f'{self.quote_ident(pk_columns[j])} = ?' for j in range(i)]
-                sub.append(f'{self.quote_ident(pk_columns[i])} > ?')
-                parts.append("(" + " AND ".join(sub) + ")")
-                params.extend(after_values[:i + 1])
-            conditions.append("(" + " OR ".join(parts) + ")")
+            placeholders = ', '.join('?' for _ in pk_columns)
+            conditions.append(f'({cols_str}) > ({placeholders})')
+            params.extend(after if isinstance(after, (list, tuple)) else (after,))
         if conditions:
             sql += " WHERE " + " AND ".join(conditions)
         order_str = ', '.join(self.quote_ident(c) for c in pk_columns)
@@ -152,38 +168,46 @@ class SQLiteAdapter(BaseAdapter):
         cursor = self._dict_cursor(conn)
         try:
             cursor.execute(sql, tuple(params))
-            return [tuple(list(row)[:len(pk_columns)]) for row in cursor.fetchall()]
+            keys = [tuple(row) for row in cursor.fetchall()]
+            if any(None in key for key in keys):
+                raise ValueError('SQLite 主键含 NULL，无法安全分页删除')
+            return keys
         finally:
             cursor.close()
     
     def delete_by_keys(self, conn, table: str, pk_columns: List[str], keys: List) -> int:
-        """SQLite 用 ? 占位，需显式提交；支持复合主键"""
+        """按绑定变量上限拆分语句，但整批只提交一次。"""
         if not keys:
             return 0
-        
+
         pk_columns = [pk_columns] if isinstance(pk_columns, str) else list(pk_columns)
-        if len(pk_columns) == 1:
-            values = [k[0] if isinstance(k, (list, tuple)) else k for k in keys]
-            keys_str = ', '.join(['?'] * len(values))
-            sql = (
-                f'DELETE FROM {self.quote_ident(table)} '
-                f'WHERE {self.quote_ident(pk_columns[0])} IN ({keys_str})'
-            )
-            params = tuple(values)
-        else:
-            cond_str = ' AND '.join(f'{self.quote_ident(c)} = ?' for c in pk_columns)
-            sql = (
-                f'DELETE FROM {self.quote_ident(table)} '
-                f'WHERE (' + ') OR ('.join([cond_str] * len(keys)) + ')'
-            )
-            params = tuple(
-                v for key in keys for v in (key if isinstance(key, (list, tuple)) else (key,))
-            )
-        
+        column_count = len(pk_columns)
+        variable_limit = (
+            conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) if hasattr(conn, 'getlimit') else 999
+        )
+        chunk_size = variable_limit // column_count
+        if not chunk_size:
+            raise ValueError('SQLite 绑定变量上限不足以处理该主键')
+
+        quoted_table = self.quote_ident(table)
+        cols_str = ', '.join(self.quote_ident(c) for c in pk_columns)
         cursor = self._dict_cursor(conn)
         try:
-            cursor.execute(sql, params)
-            affected = cursor.rowcount
+            affected = 0
+            for offset in range(0, len(keys), chunk_size):
+                chunk = keys[offset:offset + chunk_size]
+                params = tuple(
+                    value for key in chunk for value in (key if isinstance(key, (tuple, list)) else (key,))
+                )
+                if column_count == 1:
+                    rhs = ', '.join(['?'] * len(chunk))
+                    predicate = f'{cols_str} IN ({rhs})'
+                else:
+                    row = '(' + ', '.join(['?'] * column_count) + ')'
+                    rhs = ', '.join([row] * len(chunk))
+                    predicate = f'({cols_str}) IN (VALUES {rhs})'
+                cursor.execute(f'DELETE FROM {quoted_table} WHERE {predicate}', params)
+                affected += cursor.rowcount
             conn.commit()
             return affected
         except Exception:
@@ -196,7 +220,7 @@ class SQLiteAdapter(BaseAdapter):
         """SQLite 不支持 TRUNCATE，用 DELETE FROM"""
         cursor = self._dict_cursor(conn)
         try:
-            cursor.execute(f'DELETE FROM "{table}"')
+            cursor.execute(f'DELETE FROM {self.quote_ident(table)}')
             conn.commit()
         except Exception:
             conn.rollback()

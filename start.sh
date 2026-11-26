@@ -27,7 +27,8 @@ FRONTEND_DIR="$PROJECT_ROOT/frontend"
 # 兼容 IDE 提供的精简 PATH，同时保留用户配置的运行时优先级。
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
-# 端口配置
+# 本机监听地址与端口配置
+LOCAL_HOST=127.0.0.1
 BACKEND_PORT=8000
 FRONTEND_PORT=3000
 
@@ -188,7 +189,7 @@ wait_for_service() {
     for ((retry=0; retry<30; retry++)); do
         kill -0 "$pid" 2>/dev/null || return 1
         if check_port "$port" "$pid" && curl -fsS --noproxy '*' --max-time 1 \
-            "http://127.0.0.1:$port$path" >/dev/null 2>&1; then
+            "http://$LOCAL_HOST:$port$path" >/dev/null 2>&1; then
             return 0
         fi
         sleep 0.5
@@ -200,21 +201,21 @@ wait_for_service() {
 start_backend() {
     print_step "启动后端服务 (端口 $BACKEND_PORT)"
     if process_running "$BACKEND_PID_FILE" "$BACKEND_DIR" "$BACKEND_COMMAND" >/dev/null; then
-        print_info "后端已在运行: http://localhost:$BACKEND_PORT"
+        print_info "后端已在运行: http://$LOCAL_HOST:$BACKEND_PORT"
         return 0
     fi
     ensure_port_free "$BACKEND_PORT"
     require_command curl
     install_backend_deps
 
-    (cd "$BACKEND_DIR" && exec nohup "$PYTHON_BIN" -m uvicorn main:app --host 0.0.0.0 --port "$BACKEND_PORT") \
+    (cd "$BACKEND_DIR" && exec nohup "$PYTHON_BIN" -m uvicorn main:app --host "$LOCAL_HOST" --port "$BACKEND_PORT") \
         </dev/null > "$BACKEND_LOG" 2>&1 &
     local pid=$!
     printf '%s\n' "$pid" > "$BACKEND_PID_FILE"
 
     if wait_for_service "$pid" "$BACKEND_PORT" /health; then
-        print_success "后端已启动: http://localhost:$BACKEND_PORT"
-        print_info "API 文档: http://localhost:$BACKEND_PORT/docs"
+        print_success "后端已启动: http://$LOCAL_HOST:$BACKEND_PORT"
+        print_info "API 文档: http://$LOCAL_HOST:$BACKEND_PORT/docs"
         return 0
     fi
     print_error "后端启动失败，查看日志: $BACKEND_LOG" >&2
@@ -226,7 +227,7 @@ start_backend() {
 start_frontend() {
     print_step "启动前端服务 (端口 $FRONTEND_PORT)"
     if process_running "$FRONTEND_PID_FILE" "$FRONTEND_DIR" "$FRONTEND_COMMAND" >/dev/null; then
-        print_info "前端已在运行: http://localhost:$FRONTEND_PORT"
+        print_info "前端已在运行: http://$LOCAL_HOST:$FRONTEND_PORT"
         return 0
     fi
     ensure_port_free "$FRONTEND_PORT"
@@ -234,13 +235,13 @@ start_frontend() {
     install_frontend_deps
 
     # 直接跟踪 Vite 的 PID，停止时不会留下 npm 派生的监听进程。
-    (cd "$FRONTEND_DIR" && exec nohup node ./node_modules/.bin/vite --host 0.0.0.0 --port "$FRONTEND_PORT" --strictPort) \
+    (cd "$FRONTEND_DIR" && exec nohup node ./node_modules/.bin/vite --host "$LOCAL_HOST" --port "$FRONTEND_PORT" --strictPort) \
         </dev/null > "$FRONTEND_LOG" 2>&1 &
     local pid=$!
     printf '%s\n' "$pid" > "$FRONTEND_PID_FILE"
 
     if wait_for_service "$pid" "$FRONTEND_PORT" /; then
-        print_success "前端已启动: http://localhost:$FRONTEND_PORT"
+        print_success "前端已启动: http://$LOCAL_HOST:$FRONTEND_PORT"
         return 0
     fi
     print_error "前端启动失败，查看日志: $FRONTEND_LOG" >&2
@@ -250,7 +251,7 @@ start_frontend() {
 
 # 打开浏览器
 open_browser() {
-    local url="http://localhost:$FRONTEND_PORT"
+    local url="http://$LOCAL_HOST:$FRONTEND_PORT"
     if command -v open >/dev/null 2>&1; then
         # macOS
         open "$url" 2>/dev/null || true
@@ -269,7 +270,7 @@ show_status() {
     echo -e "${CYAN}后端服务:${NC}"
     if pid=$(process_running "$BACKEND_PID_FILE" "$BACKEND_DIR" "$BACKEND_COMMAND"); then
         echo -e "  状态: ${GREEN}运行中${NC} (PID: $pid)"
-        echo "  地址: http://localhost:$BACKEND_PORT"
+        echo "  地址: http://$LOCAL_HOST:$BACKEND_PORT"
         echo "  日志: $BACKEND_LOG"
     else
         echo -e "  状态: ${RED}未运行${NC}"
@@ -279,7 +280,7 @@ show_status() {
     echo -e "${CYAN}前端服务:${NC}"
     if pid=$(process_running "$FRONTEND_PID_FILE" "$FRONTEND_DIR" "$FRONTEND_COMMAND"); then
         echo -e "  状态: ${GREEN}运行中${NC} (PID: $pid)"
-        echo "  地址: http://localhost:$FRONTEND_PORT"
+        echo "  地址: http://$LOCAL_HOST:$FRONTEND_PORT"
         echo "  日志: $FRONTEND_LOG"
     else
         echo -e "  状态: ${RED}未运行${NC}"
@@ -380,9 +381,9 @@ main() {
             echo ""
             print_step "完成"
             echo -e "${CYAN}访问地址:${NC}"
-            echo "  前端界面: http://localhost:$FRONTEND_PORT"
-            echo "  后端 API: http://localhost:$BACKEND_PORT"
-            echo "  API 文档: http://localhost:$BACKEND_PORT/docs"
+            echo "  前端界面: http://$LOCAL_HOST:$FRONTEND_PORT"
+            echo "  后端 API: http://$LOCAL_HOST:$BACKEND_PORT"
+            echo "  API 文档: http://$LOCAL_HOST:$BACKEND_PORT/docs"
             echo ""
             print_info "日志目录: $LOG_DIR"
             print_info "停止服务: $0 --stop"

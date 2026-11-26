@@ -1,8 +1,6 @@
 """FastAPI 应用入口"""
-import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from db import init_db
 from routers import (
@@ -30,15 +28,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS 配置
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
+# 前端通过同源 /api 代理访问后端，不开放跨域访问。
 # 注册路由
 app.include_router(connections_router)
 app.include_router(tables_router)
@@ -65,4 +55,4 @@ async def health():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=8000)

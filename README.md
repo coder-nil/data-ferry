@@ -54,7 +54,7 @@ data-ferry/
 ./start.sh --stop    # 停止本项目启动的服务
 ```
 
-打开 [数渡界面](http://localhost:3000) 或 [API 文档](http://localhost:8000/docs)。如果默认端口被占用，请先停止占用端口的程序再重试。
+打开 [数渡界面](http://127.0.0.1:3000) 或 [API 文档](http://127.0.0.1:8000/docs)。如果默认端口被占用，请先停止占用端口的程序再重试。已有服务请用 `./start.sh --restart` 重启，以应用本机监听设置。
 
 ### 手动启动后端
 
@@ -71,10 +71,10 @@ source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
 # 启动服务（首次启动会自动创建 SQLite 数据库）
-uvicorn main:app --reload --port 8000
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-访问 http://localhost:8000/docs 查看 API 文档。
+访问 http://127.0.0.1:8000/docs 查看 API 文档。
 
 ### 手动启动前端
 
@@ -90,7 +90,7 @@ npm install
 npm run dev
 ```
 
-访问 http://localhost:3000 使用 Web 界面。
+访问 http://127.0.0.1:3000 使用 Web 界面。
 
 ## 使用流程
 
@@ -115,7 +115,7 @@ npm run dev
 ## 注意事项
 
 - 数据源密码使用 base64 简单混淆（内网工具够用）
-- 默认监听 8000 端口（后端）和 3000 端口（前端）
+- 前后端默认仅监听本机 `127.0.0.1`，端口分别为 8000 和 3000
 - 前端通过 Vite 代理转发 `/api` 到后端
 - 跨数据库类型同步（如 MySQL → PostgreSQL）会显示类型兼容性提示
 

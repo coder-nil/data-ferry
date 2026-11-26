@@ -193,7 +193,7 @@ export default function DeletePage() {
       return
     }
     if (!preview.can_delete) {
-      message.error('该表没有主键，无法分页删除')
+      message.error('该表没有可用于分页删除的主键，请查看预演警告')
       return
     }
     if (preview.will_delete === 0) {
@@ -501,8 +501,8 @@ export default function DeletePage() {
             </>
           )}
 
-          {/* 无条件删除：回填表名 */}
-          {!hasWhere && (
+          {/* 无条件删除：可删除时才显示回填表名 */}
+          {preview.can_delete && !hasWhere && (
             <Alert
               type="error"
               showIcon

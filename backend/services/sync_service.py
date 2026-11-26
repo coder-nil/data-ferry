@@ -1,15 +1,17 @@
 """同步执行服务"""
 import asyncio
-import json
+import logging
 import time
 import uuid
 from typing import Dict, Optional
-from datetime import datetime
 
 from adapters import get_adapter, build_connection_config
 from services.connection_service import ConnectionService
 from services.task_manager import task_manager
 from db import get_db_path
+
+
+logger = logging.getLogger(__name__)
 
 
 class SyncService:
@@ -27,7 +29,7 @@ class SyncService:
     ) -> str:
         """启动同步任务"""
         task_id = str(uuid.uuid4())
-        queue = task_manager.create_task(task_id)
+        task_manager.create_task(task_id)
         
         # 同步数据库驱动会阻塞事件循环，放到独立线程执行，保证 SSE 能持续发送事件
         asyncio.create_task(
@@ -54,6 +56,10 @@ class SyncService:
         """执行同步"""
         source_conn_obj = None
         target_conn_obj = None
+        source_config = target_config = None
+        source_count = target_count_before = target_count_after = None
+        copied = rows_ignored = 0
+        error_msg = None
         start_time = time.time()
         
         try:
@@ -62,12 +68,7 @@ class SyncService:
             target_config = await ConnectionService.get_connection_with_password(target_id)
             
             if not source_config or not target_config:
-                await task_manager.put_event(task_id, {
-                    "stage": "error",
-                    "message": "数据源不存在"
-                })
-                task_manager.fail_task(task_id, "数据源不存在")
-                return
+                raise ValueError("数据源不存在")
             
             await task_manager.put_event(task_id, {
                 "stage": "preparing",
@@ -110,19 +111,10 @@ class SyncService:
             common_columns = sorted(source_names & target_names)
             
             if not common_columns:
-                await task_manager.put_event(task_id, {
-                    "stage": "error",
-                    "message": "源表和目标表没有共同字段"
-                })
-                task_manager.fail_task(task_id, "没有共同字段")
-                return
-            
+                raise ValueError("源表和目标表没有共同字段")
+
             # 单线程批量拷贝
-            copied = 0
-            rows_ignored = 0
             offset = 0
-            last_progress_time = time.time()
-            last_copied = 0
             
             while True:
                 # 读取一批数据
@@ -170,26 +162,28 @@ class SyncService:
             
             # 同步完成
             target_count_after = target_adapter.count_table(target_conn_obj, target_table)
-            duration_ms = int((time.time() - start_time) * 1000)
-            
-            await task_manager.put_event(task_id, {
-                "stage": "completed",
-                "copied": copied,
-                "rows_ignored": rows_ignored,
-                "duration_ms": duration_ms,
-                "target_count_after": target_count_after,
-                "message": f"同步完成: 复制 {copied} 行, 忽略 {rows_ignored} 行"
-            })
-            
-            # 保存到历史记录
+        except Exception as exc:
+            error_msg = str(exc) or type(exc).__name__
+        finally:
+            for connection in (source_conn_obj, target_conn_obj):
+                if connection is not None:
+                    try:
+                        connection.close()
+                    except Exception:
+                        pass
+
+        # 适配器按批次提交；失败时只统计已经返回成功的批次。
+        # 若任务提前结束，未取得的总行数保留为空，不用 0 代替。
+        duration_ms = int((time.time() - start_time) * 1000)
+        history_saved = True
+        try:
             await SyncService._save_history(
-                task_id=task_id,
                 source_id=source_id,
                 target_id=target_id,
-                source_name=source_config["name"],
-                target_name=target_config["name"],
-                source_db_type=source_config["db_type"],
-                target_db_type=target_config["db_type"],
+                source_name=(source_config or {}).get("name", "Unknown"),
+                target_name=(target_config or {}).get("name", "Unknown"),
+                source_db_type=(source_config or {}).get("db_type", "unknown"),
+                target_db_type=(target_config or {}).get("db_type", "unknown"),
                 table_name=table_name,
                 target_table=target_table,
                 where_clause=where_clause,
@@ -199,57 +193,40 @@ class SyncService:
                 rows_copied=copied,
                 rows_ignored=rows_ignored,
                 duration_ms=duration_ms,
-                status="success",
-            )
-            
-            task_manager.complete_task(task_id)
-        
-        except Exception as e:
-            error_msg = str(e)
-            await task_manager.put_event(task_id, {
-                "stage": "error",
-                "message": f"同步失败: {error_msg}"
-            })
-            task_manager.fail_task(task_id, error_msg)
-            
-            # 保存错误历史
-            await SyncService._save_history(
-                task_id=task_id,
-                source_id=source_id,
-                target_id=target_id,
-                source_name="Unknown",
-                target_name="Unknown",
-                source_db_type="unknown",
-                target_db_type="unknown",
-                table_name=table_name,
-                target_table=target_table,
-                where_clause=where_clause,
-                source_count=0,
-                target_count_before=0,
-                target_count_after=0,
-                rows_copied=0,
-                rows_ignored=0,
-                duration_ms=int((time.time() - start_time) * 1000),
-                status="failed",
+                status="failed" if error_msg else "success",
                 error_message=error_msg,
             )
-        
-        finally:
-            # 关闭连接
-            if source_conn_obj:
-                try:
-                    source_conn_obj.close()
-                except Exception:
-                    pass
-            if target_conn_obj:
-                try:
-                    target_conn_obj.close()
-                except Exception:
-                    pass
+        except Exception:
+            history_saved = False
+            logger.exception("同步历史保存失败，任务 ID：%s", task_id)
+
+        result = {
+            "copied": copied,
+            "rows_ignored": rows_ignored,
+            "total": source_count,
+            "duration_ms": duration_ms,
+            "target_count_after": target_count_after,
+            "history_saved": history_saved,
+        }
+        if error_msg:
+            message = f"同步失败: {error_msg}"
+            if copied:
+                message += f"（已提交 {copied:,} 行，不会自动回滚）"
+            if not history_saved:
+                message += "；历史记录保存失败"
+            await task_manager.put_event(task_id, {**result, "stage": "error", "message": message})
+            task_manager.fail_task(task_id, message)
+        else:
+            message = f"同步完成: 复制 {copied} 行, 忽略 {rows_ignored} 行"
+            if not history_saved:
+                message += "；历史记录保存失败"
+            await task_manager.put_event(task_id, {
+                **result, "stage": "completed", "progress": 100, "message": message,
+            })
+            task_manager.complete_task(task_id)
     
     @staticmethod
     async def _save_history(
-        task_id: str,
         source_id: int,
         target_id: int,
         source_name: str,
@@ -259,9 +236,9 @@ class SyncService:
         table_name: str,
         target_table: str,
         where_clause: Optional[str],
-        source_count: int,
-        target_count_before: int,
-        target_count_after: int,
+        source_count: Optional[int],
+        target_count_before: Optional[int],
+        target_count_after: Optional[int],
         rows_copied: int,
         rows_ignored: int,
         duration_ms: int,

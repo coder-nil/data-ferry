@@ -82,20 +82,28 @@ class DeleteService:
             )
 
             warnings = []
+            can_delete = bool(pk_columns)
             if not pk_columns:
                 warnings.append(
                     "该表没有主键，无法按主键分页删除，请先在表上创建主键"
                 )
-            elif len(pk_columns) > 1:
+            else:
+                try:
+                    adapter.validate_delete_key(conn, table_name, pk_columns)
+                except ValueError as exc:
+                    warnings.append(str(exc))
+                    can_delete = False
+            if can_delete and len(pk_columns) > 1:
                 warnings.append(
                     f"该表为复合主键（{'、'.join(pk_columns)}），"
                     f"将以完整主键值精确删除，请核对抽样数据"
                 )
-            if not where_clause:
+            if can_delete and not where_clause:
                 warnings.append(
                     "未指定 WHERE 条件，将删除表中全部数据，需在确认时回填完整表名"
                 )
-            if max_rows and total > max_rows:
+            truncated = bool(can_delete and max_rows and total > max_rows)
+            if truncated:
                 warnings.append(
                     f"命中 {total:,} 行，超过本次上限 {max_rows:,} 行，"
                     f"执行时将只删除前 {max_rows:,} 行"
@@ -109,11 +117,11 @@ class DeleteService:
                 "primary_key": pk,
                 "primary_key_columns": pk_columns,
                 "is_composite_key": len(pk_columns) > 1,
-                "can_delete": bool(pk_columns),
+                "can_delete": can_delete,
                 "matched_rows": total,
                 "max_rows": max_rows,
-                "will_delete": min(total, max_rows) if max_rows else total,
-                "truncated": bool(max_rows and total > max_rows),
+                "will_delete": (max_rows if truncated else total) if can_delete else 0,
+                "truncated": truncated,
                 "columns": sample_columns,
                 "sample_rows": rows,
                 "warnings": warnings,
@@ -150,7 +158,7 @@ class DeleteService:
                     "无条件删除整表时，必须回填完整表名以确认（表名不匹配）"
                 )
 
-        # 无主键无法做 keyset 分页，在创建任务前就拒绝（fail fast，返回 400）
+        # 创建任务前拒绝没有安全分页主键的表（返回 400）。
         config = await ConnectionService.get_connection_with_password(conn_id)
         if not config:
             raise ValueError(f"数据源不存在: {conn_id}")
@@ -158,11 +166,7 @@ class DeleteService:
         adapter = get_adapter(config["db_type"])
         probe_conn = adapter.get_connection(build_connection_config(config))
         try:
-            pk_columns = adapter.get_primary_key_columns(probe_conn, table_name)
-            if not pk_columns:
-                raise ValueError(
-                    f"表 `{table_name}` 没有主键，无法按主键分页删除"
-                )
+            DeleteService._require_delete_key(adapter, probe_conn, table_name)
         finally:
             probe_conn.close()
 
@@ -190,6 +194,14 @@ class DeleteService:
     # ---------------- 分批删除执行体 ----------------
 
     @staticmethod
+    def _require_delete_key(adapter, conn, table_name: str) -> List[str]:
+        pk_columns = adapter.get_primary_key_columns(conn, table_name)
+        if not pk_columns:
+            raise ValueError(f"表 `{table_name}` 没有主键，无法按主键分页删除")
+        adapter.validate_delete_key(conn, table_name, pk_columns)
+        return pk_columns
+
+    @staticmethod
     async def _do_delete(
         task_id: str,
         conn_id: int,
@@ -211,11 +223,7 @@ class DeleteService:
                 adapter = get_adapter(config["db_type"])
                 conn = adapter.get_connection(build_connection_config(config))
 
-                pk_columns = adapter.get_primary_key_columns(conn, table_name)
-                if not pk_columns:
-                    raise ValueError(
-                        f"表 `{table_name}` 没有主键，无法按主键分页删除"
-                    )
+                pk_columns = DeleteService._require_delete_key(adapter, conn, table_name)
 
                 if not cancel_requested():
                     total = adapter.count_table(conn, table_name, where_clause)

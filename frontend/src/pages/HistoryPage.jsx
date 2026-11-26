@@ -34,6 +34,8 @@ const STATUS_LABELS = {
   cancelled: '已终止',
 }
 
+const isPartialSync = (item) => item.task_type === 'sync' && item.status === 'failed' && item.rows_copied > 0
+
 export default function HistoryPage() {
   const navigate = useNavigate()
   const [items, setItems] = useState([])
@@ -264,7 +266,9 @@ export default function HistoryPage() {
       key: 'status',
       render: (status, record) => (
         <Space size={4}>
-          <Tag color={STATUS_COLORS[status]}>{STATUS_LABELS[status] || status}</Tag>
+          <Tag color={isPartialSync(record) ? 'orange' : STATUS_COLORS[status]}>
+            {isPartialSync(record) ? '失败 · 部分写入' : (STATUS_LABELS[status] || status)}
+          </Tag>
           {record.truncated ? (
             <Tooltip title="达到删除上限提前停止">
               <Tag color="orange">限幅</Tag>
@@ -272,7 +276,7 @@ export default function HistoryPage() {
           ) : null}
         </Space>
       ),
-      width: 100,
+      width: 145,
     },
     {
       title: '操作',
@@ -416,8 +420,8 @@ export default function HistoryPage() {
               <Tag color={detailItem.task_type === 'delete' ? 'red' : 'blue'}>
                 {detailItem.task_type === 'delete' ? '删除' : '同步'}
               </Tag>
-              <Tag color={STATUS_COLORS[detailItem.status]}>
-                {STATUS_LABELS[detailItem.status] || detailItem.status}
+              <Tag color={isPartialSync(detailItem) ? 'orange' : STATUS_COLORS[detailItem.status]}>
+                {isPartialSync(detailItem) ? '失败 · 部分写入' : (STATUS_LABELS[detailItem.status] || detailItem.status)}
               </Tag>
               {detailItem.truncated ? <Tag color="orange">限幅提前停止</Tag> : null}
               <span style={{ color: '#999', fontSize: 13, marginLeft: 8 }}>
@@ -504,11 +508,11 @@ export default function HistoryPage() {
                 <Card size="small" title="执行结果" style={{ marginBottom: 12 }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', rowGap: 8, columnGap: 12 }}>
                     <span style={{ color: '#666' }}>源表行数:</span>
-                    <strong>{detailItem.source_count?.toLocaleString()}</strong>
+                    <strong>{detailItem.source_count?.toLocaleString() ?? '未知'}</strong>
                     <span style={{ color: '#666' }}>同步前行数:</span>
-                    <strong>{detailItem.target_count_before?.toLocaleString()}</strong>
+                    <strong>{detailItem.target_count_before?.toLocaleString() ?? '未知'}</strong>
                     <span style={{ color: '#666' }}>同步后行数:</span>
-                    <strong>{detailItem.target_count_after?.toLocaleString()}</strong>
+                    <strong>{detailItem.target_count_after?.toLocaleString() ?? '未知'}</strong>
                     <span style={{ color: '#666' }}>实际复制:</span>
                     <strong style={{ color: '#52c41a' }}>{(detailItem.rows_copied || 0).toLocaleString()}</strong>
                     <span style={{ color: '#666' }}>忽略行数:</span>
