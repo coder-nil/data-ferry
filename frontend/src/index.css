@@ -1,0 +1,145 @@
+/* 全局样式 */
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background-color: #f5f5f5;
+}
+
+/* 页面容器 */
+.page-container {
+  padding: 24px;
+  background: #fff;
+  min-height: calc(100vh - 64px);
+}
+
+/* 页面标题 */
+.page-header {
+  margin-bottom: 24px;
+}
+
+.page-header h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+/* 卡片 */
+.ant-card {
+  margin-bottom: 16px;
+}
+
+/* 环境标签 */
+.env-tag {
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.env-tag.dev {
+  background: #e6f4ff;
+  color: #1677ff;
+  border: 1px solid #91caff;
+}
+
+.env-tag.test {
+  background: #fff7e6;
+  color: #fa8c16;
+  border: 1px solid #ffd591;
+}
+
+.env-tag.staging {
+  background: #f9f0ff;
+  color: #722ed1;
+  border: 1px solid #d3adf7;
+}
+
+.env-tag.prod {
+  background: #fff1f0;
+  color: #ff4d4f;
+  border: 1px solid #ffa39e;
+}
+
+/* 数据库类型图标 */
+.db-icon {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  line-height: 20px;
+  text-align: center;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.db-icon.mysql { background: #00758f; }
+.db-icon.postgresql { background: #336791; }
+.db-icon.sqlserver { background: #cc2927; }
+.db-icon.oracle { background: #f80000; }
+.db-icon.sqlite { background: #003b57; }
+
+/* 进度区域 */
+.progress-card {
+  margin-top: 16px;
+}
+
+/* 字段差异表格 */
+.field-diff-table {
+  font-size: 13px;
+}
+
+.diff-type-tag {
+  font-size: 11px;
+  margin-right: 4px;
+}
+
+/* 数据源卡片 */
+.connection-card {
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 12px;
+  transition: all 0.2s;
+}
+
+.connection-card:hover {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  border-color: #1677ff;
+}
+
+/* 同步进度 */
+.sync-progress {
+  padding: 24px;
+  background: #fafafa;
+  border-radius: 8px;
+  margin-top: 16px;
+}
+
+.sync-stats {
+  display: flex;
+  gap: 32px;
+  margin-top: 16px;
+}
+
+.sync-stat-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.sync-stat-label {
+  font-size: 12px;
+  color: #888;
+}
+
+.sync-stat-value {
+  font-size: 20px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+/* 预览表格容器 */
+.preview-table-container {
+  max-height: 400px;
+  overflow: auto;
+}

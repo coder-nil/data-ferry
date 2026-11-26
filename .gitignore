@@ -1,0 +1,27 @@
+# Python 虚拟环境和缓存
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 前端依赖和构建产物
+node_modules/
+/frontend/dist/
+
+# 本地配置和运行数据
+/config.py
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+/backend/data_ferry.db
+/backend/data_ferry.db-*
+# 防止旧版数据库被意外提交
+/backend/etl_web.db
+/backend/etl_web.db-*
+/logs/
+
+# 编辑器和系统文件
+.idea/
+.DS_Store
