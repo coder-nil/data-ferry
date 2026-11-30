@@ -26,6 +26,7 @@ class AnalyzeDiffRequest(BaseModel):
     target_id: int
     table_name: str
     target_table: Optional[str] = None
+    where_clause: Optional[str] = None
 
 
 @router.post("/analyze-diff")
@@ -37,6 +38,7 @@ async def analyze_diff(request: AnalyzeDiffRequest):
             target_id=request.target_id,
             table_name=request.table_name,
             target_table=request.target_table,
+            where=request.where_clause,
         )
         return result
     except ValueError as e:

@@ -119,6 +119,7 @@ export default function SyncPage() {
         target_id: targetId,
         table_name: tableName,
         target_table: targetTable || tableName,
+        where_clause: whereClause || undefined,
       })
       setDiffResult(res.data)
       setTargetTable(targetTable || tableName) // 未选择目标表时默认与源表相同
@@ -377,9 +378,14 @@ export default function SyncPage() {
                 <Space>
                   <span>字段差异分析</span>
                   <span style={{ color: '#999', fontSize: 12 }}>
-                    源表：<strong>{diffResult.source_count?.toLocaleString()}</strong> 行 |
-                    目标表：<strong>{diffResult.target_count?.toLocaleString()}</strong> 行 |
-                    共同字段：<strong>{diffResult.common_columns?.length}</strong> 个
+                    源表:<strong>{diffResult.source_count?.toLocaleString()}</strong> 行 |
+                    目标表:<strong>{diffResult.target_count?.toLocaleString()}</strong> 行 |
+                    共同字段:<strong>{diffResult.common_columns?.length}</strong> 个
+                    {diffResult.where && (
+                      <span style={{ color: '#1677ff' }} title={`统计条件是满足 WHERE 的行数:${diffResult.where}`}>
+                        {" "}| 条件:{diffResult.where}(以上行数为满足条件的行数)
+                      </span>
+                    )}
                     {diffResult.source_only?.length > 0 && (
                       <span style={{ color: '#fa8c16' }}> | 源表独有：{diffResult.source_only.length} 个</span>
                     )}

@@ -62,8 +62,9 @@ class TableService:
         target_id: int,
         table_name: str,
         target_table: Optional[str] = None,
+        where: Optional[str] = None,
     ) -> Dict:
-        """分析两个数据源之间表的差异"""
+        """分析两个数据源之间表的差异(带 WHERE 条件时统计的是满足条件的行数)"""
         target_table = target_table or table_name
         # 获取数据源配置
         source_config = await ConnectionService.get_connection(source_id)
@@ -90,9 +91,9 @@ class TableService:
             source_columns = source_adapter.get_columns(source_conn, table_name)
             target_columns = target_adapter.get_columns(target_conn, target_table)
             
-            # 获取行数
-            source_count = source_adapter.count_table(source_conn, table_name)
-            target_count = target_adapter.count_table(target_conn, target_table)
+            # 获取行数(带 WHERE 条件时统计满足条件的行数,否则为整表行数)
+            source_count = source_adapter.count_table(source_conn, table_name, where)
+            target_count = target_adapter.count_table(target_conn, target_table, where)
             
             # 分析差异
             source_names = {col.name for col in source_columns}
@@ -182,6 +183,7 @@ class TableService:
                 "diff_fields": diff_fields,
                 "source_count": source_count,
                 "target_count": target_count,
+                "where": where,
                 "cross_db_type": cross_db_type,
                 "type_mapping_notes": type_mapping_notes,
             }
