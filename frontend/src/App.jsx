@@ -1,17 +1,19 @@
 import React from 'react'
 import { Layout as AntLayout } from 'antd'
 import { Routes, Route, Link, useLocation } from 'react-router-dom'
-import { DatabaseOutlined, SyncOutlined, HistoryOutlined, DeleteOutlined } from '@ant-design/icons'
+import { DatabaseOutlined, SyncOutlined, HistoryOutlined, DeleteOutlined, FileSearchOutlined } from '@ant-design/icons'
 
 import ConnectionsPage from './pages/ConnectionsPage'
 import SyncPage from './pages/SyncPage'
 import DeletePage from './pages/DeletePage'
 import HistoryPage from './pages/HistoryPage'
+import QueryPage from './pages/QueryPage'
 
 const { Header, Content, Sider } = AntLayout
 
 const menuItems = [
   { key: '/connections', icon: <DatabaseOutlined />, label: '数据源配置' },
+  { key: '/query', icon: <FileSearchOutlined />, label: '数据查询' },
   { key: '/sync', icon: <SyncOutlined />, label: '同步任务' },
   { key: '/delete', icon: <DeleteOutlined />, label: '数据删除' },
   { key: '/history', icon: <HistoryOutlined />, label: '历史记录' },
@@ -68,6 +70,7 @@ function App() {
               <Route path="/connections" element={<ConnectionsPage />} />
               <Route path="/sync" element={<SyncPage />} />
               <Route path="/delete" element={<DeletePage />} />
+              <Route path="/query" element={<QueryPage />} />
               <Route path="/history" element={<HistoryPage />} />
             </Routes>
           </div>

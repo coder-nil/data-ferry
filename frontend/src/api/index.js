@@ -20,8 +20,19 @@ export const connectionApi = {
 
 export const tableApi = {
   getTables: (connId) => api.get(`/connections/${connId}/tables`),
+  getColumns: (connId, tableName) =>
+    api.get(`/connections/${connId}/tables/${encodeURIComponent(tableName)}/columns`),
   analyzeDiff: (data) => api.post('/analyze-diff', data),
   preview: (data) => api.post('/preview', data),
+}
+
+// ============ 数据查询与导出 API ============
+
+export const queryApi = {
+  // 执行只读 SQL,返回前 N 行
+  run: (data) => api.post('/query', data),
+  // 全量导出 CSV;导出可能耗时较长,故不设超时(0 表示不限制)
+  export: (data) => api.post('/query/export', data, { responseType: 'blob', timeout: 0 }),
 }
 
 // ============ 同步 API ============

@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import List, Optional
 
+from models import ColumnInfoResponse
 from services import TableService
 
 router = APIRouter(prefix="/api", tags=["表"])
@@ -14,6 +15,18 @@ async def get_tables(conn_id: int):
     try:
         tables = await TableService.get_tables(conn_id)
         return tables
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/connections/{conn_id}/tables/{table_name}/columns",
+            response_model=List[ColumnInfoResponse])
+async def get_table_columns(conn_id: int, table_name: str):
+    """列出指定表的字段(用于查询编辑器的补全提示)"""
+    try:
+        return await TableService.get_columns(conn_id, table_name)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:

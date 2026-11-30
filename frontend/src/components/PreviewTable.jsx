@@ -22,16 +22,16 @@ export default function PreviewTable({ preview }) {
         共匹配 <strong style={{ color: '#1677ff' }}>{total_matched.toLocaleString()}</strong> 条记录，
         显示前 {limit} 条
       </div>
-      <div className="preview-table-container">
-        <Table
-          columns={tableColumns}
-          dataSource={rows.map((row, idx) => ({ ...row, key: idx }))}
-          size="small"
-          bordered
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-        />
-      </div>
+      <Table
+        columns={tableColumns}
+        dataSource={rows.map((row, idx) => ({ ...row, key: idx }))}
+        size="small"
+        bordered
+        pagination={false}
+        // 纵向滚动固定表头,横向超宽时左右滚动
+        scroll={{ x: 'max-content', y: 360 }}
+        sticky
+      />
     </div>
   )
 }

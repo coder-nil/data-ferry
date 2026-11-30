@@ -9,6 +9,7 @@ from routers import (
     sync_router,
     delete_router,
     history_router,
+    query_router,
 )
 
 
@@ -35,6 +36,7 @@ app.include_router(tables_router)
 app.include_router(sync_router)
 app.include_router(delete_router)
 app.include_router(history_router)
+app.include_router(query_router)
 
 
 @app.get("/")

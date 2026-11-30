@@ -1,7 +1,7 @@
 """数据库适配器基类"""
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Iterator, Tuple
 
 
 @dataclass
@@ -100,8 +100,46 @@ class BaseAdapter(ABC):
     @abstractmethod
     def insert_batch(self, conn, table: str, columns: List[str],
                      rows: List[tuple]) -> int:
-        """批量写入数据，返回实际写入行数"""
+        """批量写入数据,返回实际写入行数"""
         pass
+
+    # ---------- 只读查询(数据查询与导出) ----------
+
+    def stream_query(self, conn, sql: str, batch_size: int = 1000
+                     ) -> Tuple[List[str], Iterator[Dict[str, Any]]]:
+        """执行只读 SQL,返回 (列名列表, 惰性行迭代器)。
+
+        行以 dict 形式逐个产出,用 fetchmany 分批读取,内存占用只与批大小相关,
+        因此可以安全地导出超大结果集。MySQL / PostgreSQL 覆盖本方法以使用
+        服务端流式游标(驱动默认游标会把整个结果集缓冲到客户端内存)。
+        """
+        cur = conn.cursor()
+        cur.execute(sql)
+        columns = [desc[0] for desc in (cur.description or [])]
+        return columns, self._iter_dict_rows(cur, columns, batch_size)
+
+    def _iter_dict_rows(self, cur, columns: List[str], batch_size: int
+                        ) -> Iterator[Dict[str, Any]]:
+        """按批读取游标,并把每一行统一转换为 dict"""
+        while True:
+            batch = cur.fetchmany(batch_size)
+            if not batch:
+                break
+            for row in batch:
+                yield self._as_row_dict(row, columns)
+
+    @staticmethod
+    def _as_row_dict(row, columns: List[str]) -> Dict[str, Any]:
+        """把各驱动返回的行(dict / sqlite3.Row / 元组)统一转成 dict"""
+        if isinstance(row, dict):
+            return row
+        keys = getattr(row, 'keys', None)
+        if callable(keys):
+            try:
+                return {key: row[key] for key in keys()}
+            except (TypeError, IndexError, KeyError):
+                pass
+        return dict(zip(columns, row))
     
     @abstractmethod
     def get_primary_key(self, conn, table: str) -> Optional[str]:

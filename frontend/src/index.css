@@ -137,9 +137,3 @@ body {
   font-weight: 600;
   margin-top: 4px;
 }
-
-/* 预览表格容器 */
-.preview-table-container {
-  max-height: 400px;
-  overflow: auto;
-}

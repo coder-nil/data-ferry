@@ -170,6 +170,23 @@ class PreviewResponse(BaseModel):
     limit: int
 
 
+# ============ 数据查询相关模型 ============
+
+class QueryRequest(BaseModel):
+    """SQL 查询请求(仅支持只读语句)"""
+    connection_id: int = Field(..., description="数据源 ID")
+    sql: str = Field(..., min_length=1, description="只读 SQL 语句")
+    limit: int = Field(default=200, ge=1, le=5000, description="预览页最多返回的行数")
+
+
+class QueryResponse(BaseModel):
+    """SQL 查询响应"""
+    columns: List[str]
+    rows: List[Dict[str, Any]]
+    returned: int
+    truncated: bool = Field(False, description="结果是否因 limit 被截断")
+
+
 # ============ 同步相关模型 ============
 
 class SyncRequest(BaseModel):

@@ -57,6 +57,36 @@ class TableService:
             conn.close()
     
     @staticmethod
+    async def get_columns(conn_id: int, table_name: str) -> List[Dict]:
+        """获取指定表的字段信息(用于查询编辑器的补全提示)"""
+        config = await ConnectionService.get_connection_with_password(conn_id)
+        if not config:
+            raise ValueError(f"数据源不存在: {conn_id}")
+
+        adapter = get_adapter(config["db_type"])
+        conn_config = build_connection_config(config)
+
+        conn = adapter.get_connection(conn_config)
+        try:
+            columns = adapter.get_columns(conn, table_name)
+            if not columns:
+                # 表不存在或无字段时明确报错,避免前端静默拿不到补全
+                raise ValueError(f"表不存在或无字段: {table_name}")
+            return [
+                {
+                    "name": col.name,
+                    "type": col.type,
+                    "nullable": col.nullable,
+                    "default": col.default,
+                    "key": col.key,
+                    "extra": col.extra,
+                }
+                for col in columns
+            ]
+        finally:
+            conn.close()
+
+    @staticmethod
     async def analyze_diff(
         source_id: int,
         target_id: int,

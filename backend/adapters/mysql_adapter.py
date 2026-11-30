@@ -65,6 +65,29 @@ class MySQLAdapter(BaseAdapter):
             cur.execute(sql)
             return cur.fetchall()
     
+    def stream_query(self, conn, sql: str, batch_size: int = 1000):
+        """用 SSCursor 流式读取结果集
+
+        PyMySQL 默认游标(FetchAll)会在 execute 时把整个结果集读进内存,
+        导出大表时会撑爆内存,因此显式使用服务端流式游标。
+        """
+        cur = conn.cursor(pymysql.cursors.SSDictCursor)
+        cur.execute(sql)
+        columns = [desc[0] for desc in (cur.description or [])]
+
+        def gen():
+            try:
+                while True:
+                    batch = cur.fetchmany(batch_size)
+                    if not batch:
+                        break
+                    for row in batch:
+                        yield row
+            finally:
+                cur.close()
+
+        return columns, gen()
+
     def insert_batch(self, conn, table: str, columns: List[str],
                      rows: List[tuple]) -> int:
         if not rows:

@@ -120,6 +120,27 @@ class PostgreSQLAdapter(BaseAdapter):
             cur.execute(sql)
             return cur.fetchall()
     
+    def stream_query(self, conn, sql: str, batch_size: int = 1000):
+        """用服务端(命名)游标流式读取,避免客户端一次性缓冲整个结果集
+
+        psycopg2 的普通游标会把全部结果拉到客户端(甚至先到内存),
+        命名游标则由服务端按 itersize 分批下发。
+        """
+        _psycopg2, RealDictCursor = self._get_psycopg2()
+        cur = conn.cursor(name='data_ferry_stream', cursor_factory=RealDictCursor)
+        cur.itersize = batch_size
+        cur.execute(sql)
+        columns = [desc[0] for desc in (cur.description or [])]
+
+        def gen():
+            try:
+                for row in cur:
+                    yield row
+            finally:
+                cur.close()
+
+        return columns, gen()
+
     def insert_batch(self, conn, table: str, columns: List[str],
                      rows: List[tuple]) -> int:
         if not rows:
