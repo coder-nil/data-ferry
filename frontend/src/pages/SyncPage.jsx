@@ -54,6 +54,18 @@ export default function SyncPage() {
   const [loading, setLoading] = useState({ connections: false, tables: false, diff: false, preview: false, sync: false })
   const [syncProgress, setSyncProgress] = useState(null)
   const [syncStatus, setSyncStatus] = useState(null)
+  const [lastSyncConfigKey, setLastSyncConfigKey] = useState(null)
+
+  const syncConfig = {
+    source_id: sourceId,
+    target_id: targetId,
+    table_name: tableName,
+    target_table: targetTable || tableName,
+    where_clause: whereClause || undefined,
+  }
+  const syncConfigKey = JSON.stringify(syncConfig)
+  const isCurrentSync = lastSyncConfigKey === syncConfigKey
+  const visibleSyncProgress = isCurrentSync && syncStatus ? syncProgress : null
   
   // 加载数据源列表
   useEffect(() => {
@@ -160,18 +172,16 @@ export default function SyncPage() {
       return
     }
     
+    if (syncStatus === 'running') return
+
+    const syncLabel = `${sourceConn?.name || sourceId} / ${tableName} → ${targetConn?.name || targetId} / ${syncConfig.target_table}`
+    setLastSyncConfigKey(syncConfigKey)
     setLoading(prev => ({ ...prev, sync: true }))
     setSyncProgress(null)
     setSyncStatus('running')
     
     try {
-      const res = await syncApi.start({
-        source_id: sourceId,
-        target_id: targetId,
-        table_name: tableName,
-        target_table: targetTable || tableName,
-        where_clause: whereClause || undefined,
-      })
+      const res = await syncApi.start(syncConfig)
       
       const taskId = res.data.task_id
       
@@ -182,19 +192,19 @@ export default function SyncPage() {
           if (event.stage === 'completed') {
             setSyncProgress(event)
             setSyncStatus('completed')
-            if (event.history_saved === false) message.warning(event.message)
-            else message.success('同步完成')
+            if (event.history_saved === false) message.warning(`${syncLabel}：${event.message}`)
+            else message.success(`同步完成：${syncLabel}`)
           } else if (event.stage === 'error') {
             setSyncProgress({ ...event, errorMessage: event.message })
             setSyncStatus('error')
-            message.error(event.message)
+            message.error(`${syncLabel}：${event.message}`)
           } else {
             setSyncProgress(event)
           }
         },
         (error) => {
           setSyncStatus('error')
-          message.error('同步连接中断')
+          message.error(`同步连接中断：${syncLabel}`)
         }
       )
       
@@ -202,7 +212,7 @@ export default function SyncPage() {
       setSyncProgress({ cleanup, stage: 'connecting' })
       
     } catch (error) {
-      message.error('启动同步失败')
+      message.error(`启动同步失败：${syncLabel}`)
       setSyncStatus(null)
     } finally {
       setLoading(prev => ({ ...prev, sync: false }))
@@ -446,15 +456,21 @@ export default function SyncPage() {
       
       {/* 同步按钮和进度 */}
       <Card title="执行同步">
-        {syncProgress && syncStatus && (
+        {visibleSyncProgress && (
           <SyncProgress
-            progress={syncProgress}
+            progress={visibleSyncProgress}
             status={syncStatus}
-            errorMessage={syncProgress?.errorMessage}
+            errorMessage={visibleSyncProgress.errorMessage}
           />
         )}
-        
-        {!syncProgress && (
+
+        {!isCurrentSync && syncStatus === 'running' ? (
+          <Alert
+            message="之前发起的同步仍在运行，结束后可同步当前配置。"
+            type="info"
+            showIcon
+          />
+        ) : !visibleSyncProgress && (
           <Alert
             message="配置说明"
             description={
